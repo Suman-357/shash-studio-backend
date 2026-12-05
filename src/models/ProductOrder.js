@@ -20,6 +20,10 @@ const productOrderSchema = new mongoose.Schema(
       type: String,
       required: true
     },
+    selectedColor: {
+      name: { type: String, trim: true, default: "" },
+      hex: { type: String, trim: true, default: "" }
+    },
     unitPrice: {
       type: Number,
       required: true

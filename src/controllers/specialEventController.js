@@ -146,19 +146,33 @@ const getSpecialEvents = async (req, res, next) => {
 
     const events = await SpecialEvent.find(query).sort({ isFeatured: -1, startDate: 1, createdAt: -1 });
 
-    // Compute real-time paid enrollments for each event
+    // Compute real-time paid enrollments & paid revenue for each event (strictly completed payments only)
     const enhancedEvents = await Promise.all(
       events.map(async (ev) => {
-        const paidCount = await Registration.countDocuments({
-          specialEventId: ev._id,
-          paymentStatus: "completed"
-        });
+        const [paidStats] = await Registration.aggregate([
+          {
+            $match: {
+              specialEventId: ev._id,
+              paymentStatus: "completed"
+            }
+          },
+          {
+            $group: {
+              _id: null,
+              count: { $sum: 1 },
+              revenue: { $sum: "$amount" }
+            }
+          }
+        ]);
+        const paidCount = paidStats?.count || 0;
+        const paidRevenue = paidStats?.revenue || 0;
         const evObj = ev.toObject();
         if (!admin) {
           delete evObj.zoomLink;
           delete evObj.whatsappGroupLink;
         }
         evObj.enrolledCount = paidCount;
+        evObj.paidRevenue = paidRevenue;
         evObj.spotsAvailable = Math.max(0, (ev.capacity || 50) - paidCount);
         evObj.isFull = evObj.spotsAvailable <= 0 || ev.status === "full";
         if (!Array.isArray(evObj.slots) || evObj.slots.length === 0) {

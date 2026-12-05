@@ -130,6 +130,7 @@ const createProductOrder = async (req, res, next) => {
     const {
       productId,
       quantity = 1,
+      selectedColor,
       customerName,
       phone,
       email,
@@ -182,6 +183,38 @@ const createProductOrder = async (req, res, next) => {
     }
     const totalAmount = price * numQty;
 
+    // Resolve and validate selected color variant if product has colors configured
+    let resolvedColor = { name: "", hex: "" };
+    if (Array.isArray(product.colors) && product.colors.length > 0) {
+      const requestedName =
+        typeof selectedColor === "string"
+          ? selectedColor.trim()
+          : String(selectedColor?.name || "").trim();
+
+      if (requestedName) {
+        const matched = product.colors.find(
+          (c) => c.name.toLowerCase() === requestedName.toLowerCase()
+        );
+        if (!matched) {
+          return next(ApiError.badRequest(`Selected color "${requestedName}" is not available for "${product.title}".`));
+        }
+        if (matched.inStock === false) {
+          return next(ApiError.badRequest(`"${matched.name}" color is currently out of stock.`));
+        }
+        resolvedColor = { name: matched.name, hex: matched.hex || "" };
+      } else {
+        const firstAvailable = product.colors.find((c) => c.inStock !== false);
+        if (firstAvailable) {
+          resolvedColor = { name: firstAvailable.name, hex: firstAvailable.hex || "" };
+        }
+      }
+    } else if (selectedColor) {
+      resolvedColor = {
+        name: typeof selectedColor === "string" ? selectedColor.trim() : String(selectedColor?.name || "").trim(),
+        hex: typeof selectedColor === "object" ? String(selectedColor?.hex || "").trim() : ""
+      };
+    }
+
     // Generate unique order ID
     const randomSuffix = Math.floor(1000 + Math.random() * 9000);
     const orderId = `SHASH-MAT-${Date.now().toString().slice(-4)}${randomSuffix}`;
@@ -191,6 +224,7 @@ const createProductOrder = async (req, res, next) => {
       orderId,
       productId: String(product._id),
       productTitle: product.title,
+      selectedColor: resolvedColor,
       unitPrice: price,
       quantity: numQty,
       totalAmount,
@@ -215,6 +249,7 @@ const createProductOrder = async (req, res, next) => {
         customerName: order.customerName,
         phone: order.phone,
         productTitle: order.productTitle,
+        selectedColor: order.selectedColor,
         quantity: order.quantity,
         totalAmount: order.totalAmount,
         orderStatus: order.orderStatus,
