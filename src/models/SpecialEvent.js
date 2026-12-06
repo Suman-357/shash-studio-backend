@@ -161,6 +161,16 @@ const specialEventSchema = new mongoose.Schema(
       trim: true,
       default: "challenge-21"
     },
+    gallery: {
+      type: [
+        {
+          image: { type: String, required: true, trim: true },
+          label: { type: String, trim: true, default: "" },
+          tag: { type: String, trim: true, default: "" } // e.g. "before" | "after"
+        }
+      ],
+      default: []
+    },
     zoomLink: {
       type: String,
       trim: true,
