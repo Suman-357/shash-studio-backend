@@ -88,10 +88,6 @@ const createOrder = async (req, res, next) => {
         return next(ApiError.badRequest("Workshop mismatch with registration record."));
       }
 
-      if (typeof workshop.spotsLeft === "number" && workshop.spotsLeft <= 0) {
-        return next(ApiError.badRequest("This workshop batch is currently full."));
-      }
-
       if (typeof workshop.price !== "number" || workshop.price <= 0) {
         return next(ApiError.badRequest("This workshop requires direct inquiry and cannot be paid online."));
       }
@@ -140,11 +136,20 @@ const createOrder = async (req, res, next) => {
         return next(ApiError.badRequest("This special event batch is currently full."));
       }
 
+      const isMonthlyTier =
+        reg.pricingTier === "monthly" &&
+        typeof specialEvent.monthlyPrice === "number" &&
+        specialEvent.monthlyPrice > 0;
       const isMemberTier =
+        !isMonthlyTier &&
         reg.pricingTier === "youtube_member" &&
         typeof specialEvent.memberPrice === "number" &&
         specialEvent.memberPrice > 0;
-      const authoritativePrice = isMemberTier ? specialEvent.memberPrice : specialEvent.price;
+      const authoritativePrice = isMonthlyTier
+        ? specialEvent.monthlyPrice
+        : isMemberTier
+          ? specialEvent.memberPrice
+          : specialEvent.price;
 
       if (typeof authoritativePrice !== "number" || authoritativePrice <= 0) {
         return next(ApiError.badRequest("This special event cannot be paid online."));

@@ -56,13 +56,18 @@ const getBatches = async (req, res, next) => {
       }
     }
 
-    // Calculate real-time counts from registrations
+    // Calculate real-time counts from registrations (scoped to this batch's workshop so shared time slots never mix)
     const enhancedBatches = await Promise.all(
       batches.map(async (batch) => {
+        const workshopSlug = batch.workshopId?.slug;
+        const slotFallback = workshopSlug
+          ? { workshopId: workshopSlug, slot: batch.slotTime, registrationType: { $ne: "special_event" } }
+          : { slot: batch.slotTime, registrationType: { $ne: "special_event" } };
+
         const actualCount = await Registration.countDocuments({
           $or: [
             { batchId: batch._id },
-            { slot: batch.slotTime }
+            slotFallback
           ],
           paymentStatus: "completed"
         });
@@ -98,11 +103,16 @@ const getBatchById = async (req, res, next) => {
       return next(ApiError.notFound("Batch not found"));
     }
 
-    // Get all confirmed students enrolled in this batch or slot
+    // Get all confirmed students enrolled in this batch (scoped by workshop slug when matching slotTime)
+    const workshopSlug = batch.workshopId?.slug;
+    const slotFallback = workshopSlug
+      ? { workshopId: workshopSlug, slot: batch.slotTime, registrationType: { $ne: "special_event" } }
+      : { slot: batch.slotTime, registrationType: { $ne: "special_event" } };
+
     const students = await Registration.find({
       $or: [
         { batchId: batch._id },
-        { slot: batch.slotTime }
+        slotFallback
       ],
       paymentStatus: "completed"
     }).sort({ createdAt: -1 });

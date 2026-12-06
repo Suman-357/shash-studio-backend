@@ -57,10 +57,6 @@ const createRegistration = async (req, res, next) => {
       );
     }
 
-    if (typeof workshop.spotsLeft === "number" && workshop.spotsLeft <= 0) {
-      return next(ApiError.badRequest(`This workshop batch is fully booked. Please choose another offering or contact us on WhatsApp.`));
-    }
-
     if (typeof fullName !== "string" || typeof whatsapp !== "string" || (email !== undefined && typeof email !== "string")) {
       return next(ApiError.badRequest("Invalid input format for student registration details."));
     }

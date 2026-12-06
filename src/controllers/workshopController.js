@@ -1,6 +1,60 @@
 const Workshop = require("../models/Workshop");
+const Batch = require("../models/Batch");
+const Registration = require("../models/Registration");
 const ApiResponse = require("../utils/apiResponse");
 const ApiError = require("../utils/apiError");
+
+/**
+ * Compute live spotsLeft for a workshop from its active/upcoming Batches minus paid registrations.
+ */
+const enrichWorkshopsWithLiveSpots = async (workshops) => {
+  if (!Array.isArray(workshops) || workshops.length === 0) return [];
+
+  const workshopIds = workshops.map((w) => w._id);
+  const slugs = workshops.map((w) => w.slug).filter(Boolean);
+
+  const [batches, paidCounts] = await Promise.all([
+    Batch.find({
+      workshopId: { $in: workshopIds },
+      status: { $in: ["upcoming", "active", "rescheduled"] }
+    })
+      .select("workshopId capacity")
+      .lean(),
+    Registration.aggregate([
+      {
+        $match: {
+          workshopId: { $in: slugs },
+          registrationType: { $ne: "special_event" },
+          paymentStatus: "completed"
+        }
+      },
+      {
+        $group: {
+          _id: "$workshopId",
+          count: { $sum: 1 }
+        }
+      }
+    ])
+  ]);
+
+  const capacityByWorkshopId = new Map();
+  for (const b of batches) {
+    const key = String(b.workshopId);
+    capacityByWorkshopId.set(key, (capacityByWorkshopId.get(key) || 0) + (b.capacity || 0));
+  }
+
+  const paidBySlug = new Map(paidCounts.map((p) => [p._id, p.count]));
+
+  return workshops.map((w) => {
+    const obj = typeof w.toObject === "function" ? w.toObject() : { ...w };
+    const totalCapacity = capacityByWorkshopId.get(String(obj._id));
+    if (typeof totalCapacity === "number" && totalCapacity > 0) {
+      const paid = paidBySlug.get(obj.slug) || 0;
+      obj.spotsLeft = Math.max(0, totalCapacity - paid);
+    }
+    return obj;
+  });
+};
 
 /**
  * @desc    Get all active workshops
@@ -20,8 +74,11 @@ const getWorkshops = async (req, res, next) => {
       query.category = category;
     }
 
-    const workshops = await Workshop.find(query).select("-zoomLink -whatsappGroupLink").sort({ order: 1, createdAt: 1 });
-    return ApiResponse.success(res, workshops, "Workshops fetched successfully");
+    const workshops = await Workshop.find(query)
+      .select("-zoomLink -whatsappGroupLink")
+      .sort({ order: 1, createdAt: 1 });
+    const enriched = await enrichWorkshopsWithLiveSpots(workshops);
+    return ApiResponse.success(res, enriched, "Workshops fetched successfully");
   } catch (error) {
     next(error);
   }
@@ -47,7 +104,8 @@ const getWorkshopById = async (req, res, next) => {
       return next(ApiError.notFound(`Workshop not found with id or slug ${idOrSlug}`));
     }
 
-    return ApiResponse.success(res, workshop, "Workshop details retrieved");
+    const [enriched] = await enrichWorkshopsWithLiveSpots([workshop]);
+    return ApiResponse.success(res, enriched, "Workshop details retrieved");
   } catch (error) {
     next(error);
   }

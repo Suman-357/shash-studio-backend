@@ -104,6 +104,16 @@ const specialEventSchema = new mongoose.Schema(
       required: [true, "Registration amount is required"],
       min: [1, "Registration amount must be at least ₹1"]
     },
+    monthlyPrice: {
+      type: Number,
+      default: 0,
+      min: 0 // e.g. 400 for Monthly Payment option alongside One-Time price (e.g. 1200)
+    },
+    monthlyPriceLabel: {
+      type: String,
+      trim: true,
+      default: "Monthly Payment"
+    },
     memberPrice: {
       type: Number,
       default: 0,
