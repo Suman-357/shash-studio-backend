@@ -579,34 +579,19 @@ const registerForSpecialEvent = async (req, res, next) => {
       req.ip ||
       "";
 
-    const isMonthlyTier =
-      pricingTier === "monthly" && typeof event.monthlyPrice === "number" && event.monthlyPrice > 0;
     const isMemberTier =
-      !isMonthlyTier &&
       pricingTier === "youtube_member" &&
       typeof event.memberPrice === "number" &&
       event.memberPrice > 0;
-    const resolvedPricingTier = isMonthlyTier
-      ? "monthly"
-      : isMemberTier
-        ? "youtube_member"
-        : "standard";
-    const resolvedAmount = isMonthlyTier
-      ? event.monthlyPrice
-      : isMemberTier
-        ? event.memberPrice
-        : event.price;
+    const resolvedPricingTier = isMemberTier ? "youtube_member" : "standard";
+    const resolvedAmount = isMemberTier ? event.memberPrice : event.price;
 
     const baseTitle = event.eventDateLabel
       ? `${event.title} · ${event.eventDateLabel}`
       : event.title;
-    const displayTitle = isMonthlyTier
-      ? `${baseTitle} (${event.monthlyPriceLabel || "Monthly Payment"})`
-      : isMemberTier
-        ? `${baseTitle} (${event.memberPriceLabel || "YouTube Member"})`
-        : event.monthlyPrice > 0
-          ? `${baseTitle} (One-Time Full Plan)`
-          : baseTitle;
+    const displayTitle = isMemberTier
+      ? `${baseTitle} (${event.memberPriceLabel || "YouTube Member"})`
+      : baseTitle;
 
     const registration = await Registration.create({
       fullName: fullName.trim(),

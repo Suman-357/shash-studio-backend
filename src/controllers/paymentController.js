@@ -136,20 +136,11 @@ const createOrder = async (req, res, next) => {
         return next(ApiError.badRequest("This special event batch is currently full."));
       }
 
-      const isMonthlyTier =
-        reg.pricingTier === "monthly" &&
-        typeof specialEvent.monthlyPrice === "number" &&
-        specialEvent.monthlyPrice > 0;
       const isMemberTier =
-        !isMonthlyTier &&
         reg.pricingTier === "youtube_member" &&
         typeof specialEvent.memberPrice === "number" &&
         specialEvent.memberPrice > 0;
-      const authoritativePrice = isMonthlyTier
-        ? specialEvent.monthlyPrice
-        : isMemberTier
-          ? specialEvent.memberPrice
-          : specialEvent.price;
+      const authoritativePrice = isMemberTier ? specialEvent.memberPrice : specialEvent.price;
 
       if (typeof authoritativePrice !== "number" || authoritativePrice <= 0) {
         return next(ApiError.badRequest("This special event cannot be paid online."));

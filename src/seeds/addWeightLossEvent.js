@@ -23,7 +23,7 @@ const WEIGHT_LOSS_EVENT = {
   memberPrice: 0,
   originalPrice: 1800,
   paymentNote:
-    "Choose One-Time Payment ₹1,200 (full 3 months) or Monthly Payment ₹400/month (Mon–Fri Zoom Live + Diet Chart + Personal Guidance, Regular Monitoring, WhatsApp Community & Exciting Prizes Every Month!)",
+    "One-time payment of ₹1,200 for all 3 months (just ₹400/month!) — Mon–Fri Zoom Live + Diet Chart + Personal Guidance, Regular Monitoring, WhatsApp Community & Exciting Prizes Every Month!",
   capacity: 60,
   description:
     "Achieve sustainable, natural weight loss over 3 months with Sushii. Includes Monday–Friday morning live sessions (5:30 – 6:30 AM), diet chart, personal guidance, regular monitoring, WhatsApp community, and exciting prizes every month!",
