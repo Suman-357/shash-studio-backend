@@ -13,6 +13,7 @@ const subscriptionRoutes = require("./subscriptionRoutes");
 const specialEventRoutes = require("./specialEventRoutes");
 const uploadRoutes = require("./uploadRoutes");
 const settingsRoutes = require("./settingsRoutes");
+const galleryRoutes = require("./galleryRoutes");
 
 // Health check
 router.get("/health", (req, res) => {
@@ -37,5 +38,6 @@ router.use("/subscriptions", subscriptionRoutes);
 router.use("/special-events", specialEventRoutes);
 router.use("/uploads", uploadRoutes);
 router.use("/settings", settingsRoutes);
+router.use("/gallery", galleryRoutes);
 
 module.exports = router;

@@ -77,7 +77,30 @@ const getWorkshops = async (req, res, next) => {
     const workshops = await Workshop.find(query)
       .select("-zoomLink -whatsappGroupLink")
       .sort({ order: 1, createdAt: 1 });
-    const enriched = await enrichWorkshopsWithLiveSpots(workshops);
+
+    // Hide workshops whose linked batches are all cancelled or completed
+    const workshopIds = workshops.map((w) => w._id);
+    const linkedBatches = await Batch.find({ workshopId: { $in: workshopIds } })
+      .select("workshopId status")
+      .lean();
+
+    const batchStatusesByWorkshop = new Map();
+    for (const b of linkedBatches) {
+      const key = String(b.workshopId);
+      if (!batchStatusesByWorkshop.has(key)) batchStatusesByWorkshop.set(key, []);
+      batchStatusesByWorkshop.get(key).push(b.status);
+    }
+
+    const openStatuses = new Set(["upcoming", "active", "rescheduled"]);
+    const visibleWorkshops = workshops.filter((w) => {
+      const statuses = batchStatusesByWorkshop.get(String(w._id));
+      // If no Batch docs exist for this workshop, keep it visible (controlled by Workshop.isActive)
+      if (!statuses || statuses.length === 0) return true;
+      // Otherwise require at least one open (upcoming / active / rescheduled) batch
+      return statuses.some((st) => openStatuses.has(st));
+    });
+
+    const enriched = await enrichWorkshopsWithLiveSpots(visibleWorkshops);
     return ApiResponse.success(res, enriched, "Workshops fetched successfully");
   } catch (error) {
     next(error);

@@ -234,6 +234,7 @@ const updateBatch = async (req, res, next) => {
       endDate,
       workshopImage,
       workshopObjectPosition,
+      workshopPrice,
       billingMode,
       subscriptionConfig
     } = req.body;
@@ -302,6 +303,16 @@ const updateBatch = async (req, res, next) => {
       }
       if (typeof workshopObjectPosition === "string" && workshopObjectPosition.trim()) {
         workshopUpdates.objectPosition = workshopObjectPosition.trim();
+      }
+      if (workshopPrice !== undefined && workshopPrice !== "" && !Number.isNaN(Number(workshopPrice))) {
+        workshopUpdates.price = Math.max(0, Number(workshopPrice));
+      }
+      if (status) {
+        const openCount = await Batch.countDocuments({
+          workshopId: batch.workshopId,
+          status: { $in: ["upcoming", "active", "rescheduled"] }
+        });
+        workshopUpdates.isActive = openCount > 0;
       }
       if (Object.keys(workshopUpdates).length > 0) {
         await Workshop.findByIdAndUpdate(batch.workshopId, workshopUpdates);
