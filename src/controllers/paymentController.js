@@ -7,8 +7,11 @@ const Workshop = require("../models/Workshop");
 const Batch = require("../models/Batch");
 const Product = require("../models/Product");
 const SpecialEvent = require("../models/SpecialEvent");
+const Subscription = require("../models/Subscription");
 const ApiResponse = require("../utils/apiResponse");
 const ApiError = require("../utils/apiError");
+const { applyRazorpayEntityToDoc, unixToDate } = require("../services/razorpaySubscriptionService");
+const { finalizeRegistrationOnSubscriptionActive } = require("./subscriptionController");
 
 /**
  * Constant-time comparison helper to prevent side-channel timing attacks
@@ -563,6 +566,99 @@ const handleWebhook = async (req, res, next) => {
     }
 
     const event = req.body.event;
+
+    // ──── Subscription Webhook Events ────
+    if (typeof event === "string" && event.startsWith("subscription.")) {
+      const subEntity = req.body.payload?.subscription?.entity;
+      const subPaymentEntity = req.body.payload?.payment?.entity;
+
+      if (!subEntity || !subEntity.id) {
+        return res.status(200).json({ success: true, message: "Event acknowledged (no subscription entity)" });
+      }
+
+      const subDoc = await Subscription.findOne({ razorpaySubscriptionId: subEntity.id });
+      if (!subDoc) {
+        console.warn(`Webhook ${event}: no local Subscription found for ${subEntity.id}`);
+        return res.status(200).json({ success: true, message: "Subscription not found locally; acknowledged" });
+      }
+
+      applyRazorpayEntityToDoc(subDoc, subEntity);
+
+      switch (event) {
+        case "subscription.authenticated": {
+          if (subDoc.status === "created") subDoc.status = "authenticated";
+          break;
+        }
+        case "subscription.activated": {
+          subDoc.status = "active";
+          const reg = await Registration.findById(subDoc.registrationId);
+          if (reg && reg.paymentStatus !== "completed") {
+            await finalizeRegistrationOnSubscriptionActive(reg, subPaymentEntity?.id || "");
+          }
+          break;
+        }
+        case "subscription.charged": {
+          subDoc.status = "active";
+          if (subPaymentEntity && subPaymentEntity.id) {
+            const exists = subDoc.billingHistory.some(
+              (h) => h.razorpayPaymentId === subPaymentEntity.id
+            );
+            if (!exists) {
+              subDoc.billingHistory.push({
+                razorpayPaymentId: subPaymentEntity.id,
+                invoiceId: subPaymentEntity.invoice_id || "",
+                amount: Math.round(Number(subPaymentEntity.amount || 0) / 100) || subDoc.amount,
+                currency: subPaymentEntity.currency || "INR",
+                status: "captured",
+                method: subPaymentEntity.method || "",
+                paidAt: subPaymentEntity.created_at
+                  ? unixToDate(subPaymentEntity.created_at)
+                  : new Date()
+              });
+              subDoc.paidCount = Math.max(subDoc.paidCount || 0, subDoc.billingHistory.length);
+            }
+          }
+          const reg = await Registration.findById(subDoc.registrationId);
+          if (reg && reg.paymentStatus !== "completed") {
+            await finalizeRegistrationOnSubscriptionActive(reg, subPaymentEntity?.id || "");
+          }
+          break;
+        }
+        case "subscription.pending": {
+          subDoc.status = "pending";
+          break;
+        }
+        case "subscription.halted": {
+          subDoc.status = "halted";
+          break;
+        }
+        case "subscription.paused": {
+          subDoc.status = "paused";
+          if (!subDoc.pausedAt) subDoc.pausedAt = new Date();
+          break;
+        }
+        case "subscription.resumed": {
+          subDoc.status = "active";
+          subDoc.pausedAt = null;
+          break;
+        }
+        case "subscription.cancelled": {
+          subDoc.status = "cancelled";
+          if (!subDoc.cancelledAt) subDoc.cancelledAt = new Date();
+          break;
+        }
+        case "subscription.completed": {
+          subDoc.status = "completed";
+          break;
+        }
+        default:
+          console.log(`Unhandled Razorpay subscription webhook event: ${event}`);
+      }
+
+      await subDoc.save();
+      return res.status(200).json({ success: true, message: `Subscription webhook '${event}' processed` });
+    }
+
     const paymentEntity = req.body.payload?.payment?.entity;
 
     if (!paymentEntity) {

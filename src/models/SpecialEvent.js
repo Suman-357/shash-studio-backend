@@ -114,6 +114,51 @@ const specialEventSchema = new mongoose.Schema(
       trim: true,
       default: "Monthly Payment"
     },
+    // Billing & Razorpay Subscription configuration
+    billingMode: {
+      type: String,
+      enum: ["one_time", "subscription", "both"],
+      default: "one_time",
+      index: true
+    },
+    subscriptionConfig: {
+      price: {
+        type: Number,
+        default: 0,
+        min: 0
+      },
+      period: {
+        type: String,
+        enum: ["weekly", "monthly", "yearly"],
+        default: "monthly"
+      },
+      interval: {
+        type: Number,
+        default: 1,
+        min: 1
+      },
+      totalCycles: {
+        type: Number,
+        default: 12,
+        min: 1,
+        max: 120
+      },
+      label: {
+        type: String,
+        trim: true,
+        default: "Monthly Auto-Pay"
+      },
+      labelKn: {
+        type: String,
+        trim: true,
+        default: "ಮಾಸಿಕ ಚಂದಾದಾರಿಕೆ"
+      },
+      razorpayPlanId: {
+        type: String,
+        trim: true,
+        default: ""
+      }
+    },
     memberPrice: {
       type: Number,
       default: 0,

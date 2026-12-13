@@ -1,5 +1,6 @@
 const Registration = require("../models/Registration");
 const Workshop = require("../models/Workshop");
+const Batch = require("../models/Batch");
 const ApiResponse = require("../utils/apiResponse");
 const ApiError = require("../utils/apiError");
 
@@ -18,6 +19,7 @@ const createRegistration = async (req, res, next) => {
       workshopTitle,
       batchId,
       slot,
+      billingType,
       amount,
       languagePref,
       healthNotes,
@@ -61,7 +63,39 @@ const createRegistration = async (req, res, next) => {
       return next(ApiError.badRequest("Invalid input format for student registration details."));
     }
 
-    const finalAmount = workshop.price;
+    // Resolve matching Batch if provided (needed for subscription billing validation)
+    let matchedBatch = null;
+    if (batchId && /^[0-9a-fA-F]{24}$/.test(String(batchId))) {
+      matchedBatch = await Batch.findById(batchId);
+    }
+    if (!matchedBatch && slot) {
+      matchedBatch = await Batch.findOne({ workshopId: workshop._id, slotTime: slot });
+    }
+
+    const batchBillingMode = matchedBatch?.billingMode || "one_time";
+    let resolvedBillingType =
+      billingType === "subscription"
+        ? "subscription"
+        : batchBillingMode === "subscription"
+          ? "subscription"
+          : "one_time";
+
+    if (resolvedBillingType === "subscription" && batchBillingMode === "one_time") {
+      return next(ApiError.badRequest("Subscription billing is not enabled for this batch."));
+    }
+    if (resolvedBillingType === "one_time" && batchBillingMode === "subscription") {
+      resolvedBillingType = "subscription";
+    }
+
+    const finalAmount =
+      resolvedBillingType === "subscription"
+        ? Number(matchedBatch?.subscriptionConfig?.price || 0)
+        : workshop.price;
+
+    if (!Number.isFinite(finalAmount) || finalAmount <= 0) {
+      return next(ApiError.badRequest("Invalid fee configuration for the selected payment option."));
+    }
+
     const finalTitle = workshop.title;
 
     const registration = await Registration.create({
@@ -70,7 +104,8 @@ const createRegistration = async (req, res, next) => {
       email: email ? email.trim().toLowerCase() : "",
       workshopId: workshop.slug || workshopId,
       workshopTitle: finalTitle || workshopTitle || "SHASH Studios Batch",
-      ...(batchId && /^[0-9a-fA-F]{24}$/.test(String(batchId)) ? { batchId } : {}),
+      ...(matchedBatch ? { batchId: matchedBatch._id } : {}),
+      billingType: resolvedBillingType,
       slot,
       originalSlotSnapshot: {
         slotTime: slot,
@@ -96,6 +131,7 @@ const createRegistration = async (req, res, next) => {
         workshopTitle: registration.workshopTitle,
         slot: registration.slot,
         amount: registration.amount,
+        billingType: registration.billingType,
         whatsapp: registration.whatsapp,
         email: registration.email,
         paymentStatus: registration.paymentStatus,
@@ -215,6 +251,7 @@ const getMyBookings = async (req, res, next) => {
 
     const bookings = await Registration.find({ $or: queryConditions })
       .populate("batchId", "batchCode title titleKn slotTime startDate endDate instructorName status zoomLink")
+      .populate("subscriptionId", "subscriptionCode status amount currency period interval paidCount totalCycles nextChargeAt currentEnd cancelAtCycleEnd")
       .sort({ createdAt: -1 });
 
     if (!bookings || bookings.length === 0) {
@@ -239,6 +276,22 @@ const getMyBookings = async (req, res, next) => {
         currency: b.currency,
         paymentStatus: b.paymentStatus,
         paymentMethod: b.paymentMethod,
+        billingType: b.billingType || "one_time",
+        subscription: b.subscriptionId
+          ? {
+              subscriptionCode: b.subscriptionId.subscriptionCode,
+              status: b.subscriptionId.status,
+              amount: b.subscriptionId.amount,
+              currency: b.subscriptionId.currency,
+              period: b.subscriptionId.period,
+              interval: b.subscriptionId.interval,
+              paidCount: b.subscriptionId.paidCount,
+              totalCycles: b.subscriptionId.totalCycles,
+              nextChargeAt: b.subscriptionId.nextChargeAt,
+              currentEnd: b.subscriptionId.currentEnd,
+              cancelAtCycleEnd: b.subscriptionId.cancelAtCycleEnd
+            }
+          : null,
         languagePref: b.languagePref,
         healthNotes: b.healthNotes,
         zoomLink: isPaid

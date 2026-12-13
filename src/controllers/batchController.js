@@ -6,6 +6,11 @@ const Registration = require("../models/Registration");
 const Workshop = require("../models/Workshop");
 const ApiResponse = require("../utils/apiResponse");
 const ApiError = require("../utils/apiError");
+const {
+  normalizeBillingMode,
+  normalizeSubscriptionConfig,
+  ensureRazorpayPlan
+} = require("../services/razorpaySubscriptionService");
 
 /**
  * @desc    Get all batches with workshop details and occupancy
@@ -147,11 +152,40 @@ const createBatch = async (req, res, next) => {
       capacity = 20,
       zoomLink = "",
       whatsappGroupLink = "",
-      instructorName = "Sushii & Team"
+      instructorName = "Sushii & Team",
+      billingMode = "one_time",
+      subscriptionConfig
     } = req.body;
 
     if (!workshopId || !title || !slotTime) {
       return next(ApiError.badRequest("Workshop, title, and slot timing are required"));
+    }
+
+    const resolvedBillingMode = normalizeBillingMode(billingMode, "one_time");
+    const resolvedSubConfig = normalizeSubscriptionConfig(subscriptionConfig, {});
+
+    if (resolvedBillingMode !== "one_time") {
+      if (resolvedSubConfig.price <= 0) {
+        return next(
+          ApiError.badRequest("Subscription price (₹) must be greater than 0 when subscription billing is enabled.")
+        );
+      }
+      try {
+        resolvedSubConfig.razorpayPlanId = await ensureRazorpayPlan({
+          existingConfig: {},
+          nextConfig: resolvedSubConfig,
+          itemName: `${title} (${slotTime})`,
+          itemDescription: `SHASH Studios — ${title} recurring subscription`
+        });
+      } catch (rzpErr) {
+        console.error("Failed to create Razorpay Plan for batch:", rzpErr);
+        return next(
+          ApiError.badRequest(
+            rzpErr?.error?.description ||
+              "Failed to create Razorpay subscription plan. Verify Razorpay keys & Subscriptions activation."
+          )
+        );
+      }
     }
 
     const genCode = batchCode || `BATCH-${Date.now().toString().slice(-6)}`;
@@ -168,7 +202,9 @@ const createBatch = async (req, res, next) => {
       capacity: Number(capacity),
       zoomLink,
       whatsappGroupLink: String(whatsappGroupLink || "").trim(),
-      instructorName
+      instructorName,
+      billingMode: resolvedBillingMode,
+      subscriptionConfig: resolvedSubConfig
     });
 
     return ApiResponse.created(res, batch, "New batch created successfully");
@@ -184,7 +220,23 @@ const createBatch = async (req, res, next) => {
  */
 const updateBatch = async (req, res, next) => {
   try {
-    const { title, titleKn, section, slotTime, capacity, status, zoomLink, whatsappGroupLink, instructorName, startDate, endDate, workshopImage, workshopObjectPosition } = req.body;
+    const {
+      title,
+      titleKn,
+      section,
+      slotTime,
+      capacity,
+      status,
+      zoomLink,
+      whatsappGroupLink,
+      instructorName,
+      startDate,
+      endDate,
+      workshopImage,
+      workshopObjectPosition,
+      billingMode,
+      subscriptionConfig
+    } = req.body;
 
     const batch = await Batch.findById(req.params.id);
     if (!batch) {
@@ -204,6 +256,41 @@ const updateBatch = async (req, res, next) => {
     if (instructorName) batch.instructorName = instructorName;
     if (startDate) batch.startDate = startDate;
     if (endDate) batch.endDate = endDate;
+
+    if (billingMode !== undefined || subscriptionConfig !== undefined) {
+      const nextBillingMode = normalizeBillingMode(billingMode, batch.billingMode || "one_time");
+      const existingSubCfg = batch.subscriptionConfig
+        ? batch.subscriptionConfig.toObject?.() || batch.subscriptionConfig
+        : {};
+      const nextSubCfg = normalizeSubscriptionConfig(subscriptionConfig, existingSubCfg);
+
+      if (nextBillingMode !== "one_time") {
+        if (nextSubCfg.price <= 0) {
+          return next(
+            ApiError.badRequest("Subscription price (₹) must be greater than 0 when subscription billing is enabled.")
+          );
+        }
+        try {
+          nextSubCfg.razorpayPlanId = await ensureRazorpayPlan({
+            existingConfig: existingSubCfg,
+            nextConfig: nextSubCfg,
+            itemName: `${batch.title} (${batch.slotTime})`,
+            itemDescription: `SHASH Studios — ${batch.title} recurring subscription`
+          });
+        } catch (rzpErr) {
+          console.error("Failed to sync Razorpay Plan for batch:", rzpErr);
+          return next(
+            ApiError.badRequest(
+              rzpErr?.error?.description ||
+                "Failed to sync Razorpay subscription plan. Verify Razorpay keys & Subscriptions activation."
+            )
+          );
+        }
+      }
+
+      batch.billingMode = nextBillingMode;
+      batch.subscriptionConfig = nextSubCfg;
+    }
 
     await batch.save();
 

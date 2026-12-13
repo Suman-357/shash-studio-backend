@@ -5,6 +5,11 @@ const SpecialEvent = require("../models/SpecialEvent");
 const Registration = require("../models/Registration");
 const ApiResponse = require("../utils/apiResponse");
 const ApiError = require("../utils/apiError");
+const {
+  normalizeBillingMode,
+  normalizeSubscriptionConfig,
+  ensureRazorpayPlan
+} = require("../services/razorpaySubscriptionService");
 
 /**
  * Check whether the incoming request carries a valid Admin JWT
@@ -271,7 +276,9 @@ const createSpecialEvent = async (req, res, next) => {
       whatsappGroupLink,
       status,
       isFeatured,
-      isActive
+      isActive,
+      billingMode,
+      subscriptionConfig
     } = req.body;
 
     if (!title || !eventDateLabel || !timingSlot || !description) {
@@ -314,6 +321,32 @@ const createSpecialEvent = async (req, res, next) => {
     const parsedEndDate = endDate
       ? new Date(endDate)
       : new Date(parsedStartDate.getTime() + 21 * 24 * 60 * 60 * 1000);
+
+    const resolvedBillingMode = normalizeBillingMode(billingMode, "one_time");
+    const resolvedSubConfig = normalizeSubscriptionConfig(subscriptionConfig, {});
+    if (resolvedBillingMode !== "one_time") {
+      if (resolvedSubConfig.price <= 0) {
+        return next(
+          ApiError.badRequest("Subscription price (₹) must be greater than 0 when subscription billing is enabled.")
+        );
+      }
+      try {
+        resolvedSubConfig.razorpayPlanId = await ensureRazorpayPlan({
+          existingConfig: {},
+          nextConfig: resolvedSubConfig,
+          itemName: `${String(title).trim()} · ${String(eventDateLabel).trim()}`,
+          itemDescription: `SHASH Studios — ${String(title).trim()} recurring subscription`
+        });
+      } catch (rzpErr) {
+        console.error("Failed to create Razorpay Plan for special event:", rzpErr);
+        return next(
+          ApiError.badRequest(
+            rzpErr?.error?.description ||
+              "Failed to create Razorpay subscription plan. Verify Razorpay keys & Subscriptions activation."
+          )
+        );
+      }
+    }
 
     const event = await SpecialEvent.create({
       slug: resolvedSlug,
@@ -366,7 +399,9 @@ const createSpecialEvent = async (req, res, next) => {
       whatsappGroupLink: whatsappGroupLink ? String(whatsappGroupLink).trim() : "",
       status: status || "open",
       isFeatured: isFeatured !== undefined ? Boolean(isFeatured) : true,
-      isActive: isActive !== undefined ? Boolean(isActive) : true
+      isActive: isActive !== undefined ? Boolean(isActive) : true,
+      billingMode: resolvedBillingMode,
+      subscriptionConfig: resolvedSubConfig
     });
 
     return ApiResponse.created(res, event, "Special event created successfully");
@@ -482,6 +517,41 @@ const updateSpecialEvent = async (req, res, next) => {
           : [];
     }
 
+    if (req.body.billingMode !== undefined || req.body.subscriptionConfig !== undefined) {
+      const nextBillingMode = normalizeBillingMode(req.body.billingMode, event.billingMode || "one_time");
+      const existingSubCfg = event.subscriptionConfig
+        ? event.subscriptionConfig.toObject?.() || event.subscriptionConfig
+        : {};
+      const nextSubCfg = normalizeSubscriptionConfig(req.body.subscriptionConfig, existingSubCfg);
+
+      if (nextBillingMode !== "one_time") {
+        if (nextSubCfg.price <= 0) {
+          return next(
+            ApiError.badRequest("Subscription price (₹) must be greater than 0 when subscription billing is enabled.")
+          );
+        }
+        try {
+          nextSubCfg.razorpayPlanId = await ensureRazorpayPlan({
+            existingConfig: existingSubCfg,
+            nextConfig: nextSubCfg,
+            itemName: `${event.title} · ${event.eventDateLabel}`,
+            itemDescription: `SHASH Studios — ${event.title} recurring subscription`
+          });
+        } catch (rzpErr) {
+          console.error("Failed to sync Razorpay Plan for special event:", rzpErr);
+          return next(
+            ApiError.badRequest(
+              rzpErr?.error?.description ||
+                "Failed to sync Razorpay subscription plan. Verify Razorpay keys & Subscriptions activation."
+            )
+          );
+        }
+      }
+
+      event.billingMode = nextBillingMode;
+      event.subscriptionConfig = nextSubCfg;
+    }
+
     await event.save();
 
     return ApiResponse.success(res, event, "Special event updated successfully");
@@ -539,6 +609,7 @@ const registerForSpecialEvent = async (req, res, next) => {
       email,
       slot,
       pricingTier,
+      billingType,
       languagePref,
       healthNotes,
       consentGiven
@@ -601,12 +672,37 @@ const registerForSpecialEvent = async (req, res, next) => {
       req.ip ||
       "";
 
+    const eventBillingMode = event.billingMode || "one_time";
+    let resolvedBillingType =
+      billingType === "subscription"
+        ? "subscription"
+        : eventBillingMode === "subscription"
+          ? "subscription"
+          : "one_time";
+
+    if (resolvedBillingType === "subscription" && eventBillingMode === "one_time") {
+      return next(ApiError.badRequest("Subscription billing is not enabled for this special event."));
+    }
+    if (resolvedBillingType === "one_time" && eventBillingMode === "subscription") {
+      resolvedBillingType = "subscription";
+    }
+
     const isMemberTier =
+      resolvedBillingType === "one_time" &&
       pricingTier === "youtube_member" &&
       typeof event.memberPrice === "number" &&
       event.memberPrice > 0;
     const resolvedPricingTier = isMemberTier ? "youtube_member" : "standard";
-    const resolvedAmount = isMemberTier ? event.memberPrice : event.price;
+    const resolvedAmount =
+      resolvedBillingType === "subscription"
+        ? Number(event.subscriptionConfig?.price || 0)
+        : isMemberTier
+          ? event.memberPrice
+          : event.price;
+
+    if (!Number.isFinite(resolvedAmount) || resolvedAmount <= 0) {
+      return next(ApiError.badRequest("Invalid fee configuration for the selected payment option."));
+    }
 
     const baseTitle = event.eventDateLabel
       ? `${event.title} · ${event.eventDateLabel}`
@@ -624,6 +720,7 @@ const registerForSpecialEvent = async (req, res, next) => {
       registrationType: "special_event",
       specialEventId: event._id,
       pricingTier: resolvedPricingTier,
+      billingType: resolvedBillingType,
       slot: resolvedSlot,
       originalSlotSnapshot: {
         slotTime: resolvedSlot,
@@ -651,6 +748,7 @@ const registerForSpecialEvent = async (req, res, next) => {
         eventDateLabel: event.eventDateLabel,
         slot: registration.slot,
         amount: registration.amount,
+        billingType: registration.billingType,
         whatsapp: registration.whatsapp,
         email: registration.email,
         paymentStatus: registration.paymentStatus,

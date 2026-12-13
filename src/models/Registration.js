@@ -143,6 +143,25 @@ const registrationSchema = new mongoose.Schema(
       trim: true,
       default: ""
     },
+    // Subscription billing linkage
+    billingType: {
+      type: String,
+      enum: ["one_time", "subscription"],
+      default: "one_time",
+      index: true
+    },
+    subscriptionId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Subscription",
+      default: null,
+      index: true
+    },
+    razorpaySubscriptionId: {
+      type: String,
+      trim: true,
+      default: "",
+      index: true
+    },
     zoomInviteSent: {
       type: Boolean,
       default: false
