@@ -42,7 +42,7 @@ const getBatches = async (req, res, next) => {
     }
 
     const batches = await Batch.find(query)
-      .populate("workshopId", "title titleKn slug price category")
+      .populate("workshopId", "title titleKn slug price category image objectPosition")
       .sort({ startDate: 1, slotTime: 1 });
 
     // Only expose zoomLink if request carries a valid Admin JWT
@@ -97,7 +97,7 @@ const getBatches = async (req, res, next) => {
 const getBatchById = async (req, res, next) => {
   try {
     const batch = await Batch.findById(req.params.id)
-      .populate("workshopId", "title titleKn slug price image category");
+      .populate("workshopId", "title titleKn slug price image objectPosition category");
 
     if (!batch) {
       return next(ApiError.notFound("Batch not found"));
@@ -184,7 +184,7 @@ const createBatch = async (req, res, next) => {
  */
 const updateBatch = async (req, res, next) => {
   try {
-    const { title, titleKn, section, slotTime, capacity, status, zoomLink, whatsappGroupLink, instructorName, startDate, endDate } = req.body;
+    const { title, titleKn, section, slotTime, capacity, status, zoomLink, whatsappGroupLink, instructorName, startDate, endDate, workshopImage, workshopObjectPosition } = req.body;
 
     const batch = await Batch.findById(req.params.id);
     if (!batch) {
@@ -206,6 +206,20 @@ const updateBatch = async (req, res, next) => {
     if (endDate) batch.endDate = endDate;
 
     await batch.save();
+
+    // If a new R2 / custom cover photo or focal crop position was updated, sync to Workshop
+    if (batch.workshopId) {
+      const workshopUpdates = {};
+      if (typeof workshopImage === "string" && workshopImage.trim()) {
+        workshopUpdates.image = workshopImage.trim();
+      }
+      if (typeof workshopObjectPosition === "string" && workshopObjectPosition.trim()) {
+        workshopUpdates.objectPosition = workshopObjectPosition.trim();
+      }
+      if (Object.keys(workshopUpdates).length > 0) {
+        await Workshop.findByIdAndUpdate(batch.workshopId, workshopUpdates);
+      }
+    }
 
     // If slotTime changed, optionally sync or note in registrations
     if (slotTime && slotTime !== previousSlotTime) {

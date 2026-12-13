@@ -35,7 +35,14 @@ const env = {
   // Razorpay Payment Gateway
   RAZORPAY_KEY_ID: process.env.RAZORPAY_KEY_ID || "",
   RAZORPAY_KEY_SECRET: process.env.RAZORPAY_KEY_SECRET || "",
-  RAZORPAY_WEBHOOK_SECRET: process.env.RAZORPAY_WEBHOOK_SECRET || ""
+  RAZORPAY_WEBHOOK_SECRET: process.env.RAZORPAY_WEBHOOK_SECRET || "",
+
+  // Cloudflare R2 (S3-Compatible Object Storage)
+  R2_ACCOUNT_ID: (process.env.R2_ACCOUNT_ID || "").trim(),
+  R2_ACCESS_KEY_ID: (process.env.R2_ACCESS_KEY_ID || "").trim(),
+  R2_SECRET_ACCESS_KEY: (process.env.R2_SECRET_ACCESS_KEY || "").trim(),
+  R2_BUCKET_NAME: (process.env.R2_BUCKET_NAME || "").trim(),
+  R2_PUBLIC_URL: (process.env.R2_PUBLIC_URL || "").trim().replace(/\/+$/, "")
 };
 
 module.exports = env;

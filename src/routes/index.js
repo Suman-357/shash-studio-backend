@@ -10,6 +10,8 @@ const sectionRoutes = require("./sectionRoutes");
 const productRoutes = require("./productRoutes");
 const paymentRoutes = require("./paymentRoutes");
 const specialEventRoutes = require("./specialEventRoutes");
+const uploadRoutes = require("./uploadRoutes");
+const settingsRoutes = require("./settingsRoutes");
 
 // Health check
 router.get("/health", (req, res) => {
@@ -31,5 +33,7 @@ router.use("/sections", sectionRoutes);
 router.use("/products", productRoutes);
 router.use("/payments", paymentRoutes);
 router.use("/special-events", specialEventRoutes);
+router.use("/uploads", uploadRoutes);
+router.use("/settings", settingsRoutes);
 
 module.exports = router;

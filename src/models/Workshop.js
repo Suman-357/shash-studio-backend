@@ -106,6 +106,11 @@ const workshopSchema = new mongoose.Schema(
       type: String,
       required: true,
     },
+    objectPosition: {
+      type: String,
+      trim: true,
+      default: "",
+    },
     features: [
       {
         type: String,

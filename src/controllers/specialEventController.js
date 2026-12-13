@@ -266,6 +266,7 @@ const createSpecialEvent = async (req, res, next) => {
       highlights,
       instructorName,
       image,
+      gallery,
       zoomLink,
       whatsappGroupLink,
       status,
@@ -352,6 +353,15 @@ const createSpecialEvent = async (req, res, next) => {
       highlights: normalizedHighlights,
       instructorName: instructorName ? String(instructorName).trim() : "Sushii",
       image: image ? String(image).trim() : "challenge-21",
+      gallery: Array.isArray(gallery)
+        ? gallery
+            .filter((g) => g && g.image && String(g.image).trim())
+            .map((g) => ({
+              image: String(g.image).trim(),
+              label: g.label ? String(g.label).trim() : "",
+              tag: g.tag ? String(g.tag).trim().toLowerCase() : ""
+            }))
+        : [],
       zoomLink: zoomLink ? String(zoomLink).trim() : "",
       whatsappGroupLink: whatsappGroupLink ? String(whatsappGroupLink).trim() : "",
       status: status || "open",
@@ -436,6 +446,18 @@ const updateSpecialEvent = async (req, res, next) => {
       if (normalizedSlots.length > 0 && !req.body.timingSlot) {
         event.timingSlot = normalizedSlots[0];
       }
+    }
+
+    if (req.body.gallery !== undefined) {
+      event.gallery = Array.isArray(req.body.gallery)
+        ? req.body.gallery
+            .filter((g) => g && g.image && String(g.image).trim())
+            .map((g) => ({
+              image: String(g.image).trim(),
+              label: g.label ? String(g.label).trim() : "",
+              tag: g.tag ? String(g.tag).trim().toLowerCase() : ""
+            }))
+        : [];
     }
 
     if (req.body.altAccessOptions !== undefined) {
